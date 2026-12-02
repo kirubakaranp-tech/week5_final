@@ -13,4 +13,6 @@ redis
 fastapi
 uvicorn[standard]
 httpx
+psycopg[binary]
+openai
 pytest
