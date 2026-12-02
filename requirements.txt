@@ -15,4 +15,5 @@ uvicorn[standard]
 httpx
 psycopg[binary]
 openai
+ragas==0.4.4
 pytest
