@@ -18,6 +18,10 @@ def tokenize(text):
     return [word for word in words if word not in STOPWORDS]
 
 
+def allowed(chunk, role):
+    return role is None or role in chunk["metadata"].get("allowed_roles", [])
+
+
 def make_chunk(chunk_id, text, metadata, score):
     return {"id": chunk_id, "text": text, "source": metadata["source"],
             "page_or_section": metadata["page_or_section"], "metadata": metadata, "score": score}
@@ -37,10 +41,16 @@ class BM25Index:
         self.chunks = chunks
         self.bm25 = BM25Okapi([tokenize(chunk["text"]) for chunk in chunks])
 
-    def search(self, query, k):
+    def search(self, query, k, role=None):
         scores = self.bm25.get_scores(tokenize(query))
         order = sorted(range(len(scores)), key=lambda index: scores[index], reverse=True)
-        return [dict(self.chunks[index], score=float(scores[index])) for index in order[:k] if scores[index] > 0]
+        results = []
+        for index in order:
+            if len(results) == k or scores[index] <= 0:
+                break
+            if allowed(self.chunks[index], role):
+                results.append(dict(self.chunks[index], score=float(scores[index])))
+        return results
 
 
 def reset_bm25_index():
@@ -48,19 +58,20 @@ def reset_bm25_index():
     _bm25_index = None
 
 
-def bm25_search(query, k=5):
+def bm25_search(query, k=5, role=None):
     global _bm25_index
     if _bm25_index is None:
         _bm25_index = BM25Index(load_chunks())
-    return _bm25_index.search(query, k)
+    return _bm25_index.search(query, k, role)
 
 
-def vector_search(query, k=5):
+def vector_search(query, k=5, role=None):
     collection = vector_store.get_collection()
     count = collection.count()
     if count == 0:
         raise RuntimeError("The vector store is empty. Run python -m ingestion.ingest first.")
-    found = collection.query(query_texts=[query], n_results=min(k, count),
+    where = {"allowed_roles": {"$contains": role}} if role else None
+    found = collection.query(query_texts=[query], n_results=min(k, count), where=where,
                              include=["documents", "metadatas", "distances"])
     return [make_chunk(chunk_id, text, metadata, 1 - distance)
             for chunk_id, text, metadata, distance in

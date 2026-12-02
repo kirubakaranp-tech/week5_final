@@ -4,7 +4,9 @@ import pytest
 
 from config import load_config
 from ingestion import registry, vector_store
-from tests.helpers import FakeEmbedding
+from ingestion.ingest import ingest_all
+from search import indexes, rerank
+from tests.helpers import FakeCrossEncoder, FakeEmbedding
 
 
 @pytest.fixture
@@ -16,3 +18,12 @@ def project(tmp_path, monkeypatch):
     config = load_config()
     config["data_folder"] = str(tmp_path / "data")
     return config
+
+
+@pytest.fixture
+def indexed(project, monkeypatch):
+    ingest_all(project)
+    indexes.reset_bm25_index()
+    monkeypatch.setattr(rerank, "_model", FakeCrossEncoder())
+    yield project
+    indexes.reset_bm25_index()

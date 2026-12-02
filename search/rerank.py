@@ -23,5 +23,5 @@ def rerank(query, chunks, keep=KEEP):
     return [dict(chunks[index], score=float(scores[index])) for index in order[:keep]]
 
 
-def hybrid_rerank_search(query, keep=KEEP, retrieve=RETRIEVE):
-    return rerank(query, hybrid_search(query, k=retrieve), keep)
+def hybrid_rerank_search(query, keep=KEEP, retrieve=RETRIEVE, role=None):
+    return rerank(query, hybrid_search(query, k=retrieve, role=role), keep)

@@ -15,5 +15,5 @@ def reciprocal_rank_fusion(result_lists, k):
     return [dict(chunks[chunk_id], score=scores[chunk_id]) for chunk_id in best]
 
 
-def hybrid_search(query, k=5, candidates=CANDIDATES):
-    return reciprocal_rank_fusion([bm25_search(query, candidates), vector_search(query, candidates)], k)
+def hybrid_search(query, k=5, candidates=CANDIDATES, role=None):
+    return reciprocal_rank_fusion([bm25_search(query, candidates, role), vector_search(query, candidates, role)], k)

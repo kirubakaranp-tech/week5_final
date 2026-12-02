@@ -1,22 +1,11 @@
 import pytest
 
 from evaluation import compare_search
-from ingestion.ingest import ingest_all
 from search import hybrid, indexes, rerank
 from search.hybrid import hybrid_search, reciprocal_rank_fusion
 from search.indexes import bm25_search, tokenize, vector_search
 from search.rerank import hybrid_rerank_search
-from tests.helpers import FakeCrossEncoder, needs_ocr
-
-
-@pytest.fixture
-def indexed(project, tmp_path, monkeypatch):
-    ingest_all(project)
-    indexes.reset_bm25_index()
-    monkeypatch.setattr(rerank, "_model", FakeCrossEncoder())
-    monkeypatch.setattr(compare_search, "RESULTS_FILE", tmp_path / "search_comparison.md")
-    yield project
-    indexes.reset_bm25_index()
+from tests.helpers import needs_ocr
 
 
 def chunk(chunk_id):
@@ -58,8 +47,8 @@ def test_bm25_finds_exact_codes_first(indexed):
 def test_hybrid_merges_both_lists(indexed, monkeypatch):
     seen = []
     real_bm25, real_vector = hybrid.bm25_search, hybrid.vector_search
-    monkeypatch.setattr(hybrid, "bm25_search", lambda query, k: seen.append(("bm25", k)) or real_bm25(query, k))
-    monkeypatch.setattr(hybrid, "vector_search", lambda query, k: seen.append(("vector", k)) or real_vector(query, k))
+    monkeypatch.setattr(hybrid, "bm25_search", lambda query, k, role: seen.append(("bm25", k)) or real_bm25(query, k, role))
+    monkeypatch.setattr(hybrid, "vector_search", lambda query, k, role: seen.append(("vector", k)) or real_vector(query, k, role))
     results = hybrid_search("leave request LR-1042", k=5)
     assert seen == [("bm25", 20), ("vector", 20)]
     assert len(results) == 5
@@ -82,7 +71,8 @@ def test_rerank_of_nothing_is_nothing():
 
 
 @needs_ocr
-def test_compare_reports_the_4_methods(indexed, capsys):
+def test_compare_reports_the_4_methods(indexed, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(compare_search, "RESULTS_FILE", tmp_path / "search_comparison.md")
     totals = compare_search.main()
     assert list(totals) == ["BM25", "Vector", "Hybrid", "Hybrid + rerank"]
     assert totals["BM25"] == 6
