@@ -220,6 +220,82 @@ night, and on demand with `POST /ingest`) and the `last_synced_at` logic. The sa
 for the local folder: Celery beat queues a sync every `SYNC_EVERY_MINUTES` (60 by default), unchanged
 files only get a new `last_synced_at`, and changed files are indexed again.
 
+## Task 4: Evaluation and client report
+
+```
+python -m evaluation.ragas_eval
+Config A: faithfulness 0.80, ctx precision 0.70
+Config B: faithfulness 0.88, ctx precision 0.82
+```
+
+(These are the expected numbers from the task. The real numbers from my run are in
+`results/experiment_log.md`.)
+
+### Golden dataset (`evaluation/golden_dataset.jsonl`)
+
+15 questions asked as the role hr: 12 answerable and 3 that the documents cannot answer. Every answerable
+question has a ground truth written from the document, its `source` and `page_or_section`, and an
+`evidence` quote. A test checks that each quote really is on that page, so the dataset cannot drift
+from the data.
+
+| Source | Questions |
+|---|---|
+| leave_policy.pdf | Q01-Q04: carry forward, applying in advance, medical certificate, paternity leave |
+| it_security_policy.pdf | Q05-Q07: passwords, stolen laptop (the OCR page), Confidential data |
+| employee_handbook.docx | Q08-Q10: core hours, notice period (from the table), expense claims |
+| leave_data.xlsx | Q11: earned leave left for E017 |
+| salary_revision_2026.pdf | Q12: Outstanding + promotion (needs two facts added: 12% + 10%) |
+| none | Q13-Q15: bereavement leave, Sales bonus, dogs in the office -> must say "I don't know" |
+
+The unanswerable questions are close to real topics on purpose (leave, salary), so the assistant is
+tempted to answer from a similar rule.
+
+### Two configurations, same pipeline
+
+| Config | Retrieval | Chunks to the LLM |
+|---|---|---|
+| A | Hybrid search (BM25 + vector, RRF) | top 5 |
+| B | Hybrid top 20, reranked by the cross-encoder | best 5 |
+
+Only the reranker changes, so any difference in the scores comes from it. I did not compare chunk 256
+vs 512: almost every page and section here is under 170 words, so both sizes give the same chunks.
+
+RAGAS 0.4.4 scores faithfulness, answer relevancy, context precision and context recall for the 12
+answerable questions. The judge is `openai/gpt-oss-20b` on Groq (a different model from the one that
+answers, so it does not grade its own work), with all-MiniLM-L6-v2 embeddings. For the 3 unanswerable
+questions RAGAS has no reference answer to compare with, so they are checked as "said I don't know: yes/no".
+
+Every answer and every score is saved to `results/ragas/config_A.json` / `config_B.json` right away,
+and judge calls are cached in `.ragas_cache`. If Groq's daily token limit stops the run, the same
+command continues where it stopped. Another judge can be set with `JUDGE_MODEL` in `.env`.
+
+### Experiment log (`results/experiment_log.md`)
+
+One row per run: date, what changed, the 4 metrics, the unanswerable check and the decision. The
+config with the higher average of faithfulness and context precision is kept. The fix from the failure
+analysis is added as its own row with before -> after.
+
+### Failure analysis (`python -m evaluation.failure_analysis`)
+
+Takes the 3 questions with the lowest average score in the kept config and classifies each one:
+
+- **retrieval**: the expected source was not in the 5 chunks, or context recall is below 0.5, so the
+  LLM never saw the facts.
+- **generation**: the right chunk was there, but the answer is unfaithful or not relevant, or it
+  answered a question that should get "I don't know".
+
+Then it applies one fix for the type of the worst question, runs those 3 questions again and scores
+them. The retrieval fix reranks 30 candidates and sends 8 chunks. The generation fix is a stricter
+prompt (answer every part, copy numbers exactly, give both facts and the result, "I don't know" when
+the context does not state it). `python -m evaluation.failure_analysis generation` (or `retrieval`)
+forces the other fix. The result is in `results/failure_analysis.md`.
+
+### Client summary (`python -m evaluation.client_summary`)
+
+Writes `results/client_summary.md`: one page for HR leadership with the real numbers. It explains
+faithfulness as "can HR trust the answer" and context precision as "does it read the right pages",
+and gives the A/B comparison, the weak spots and the recommendation.
+
 ## Decisions
 
 - **OCR with PyMuPDF + Tesseract, no Poppler:** PyMuPDF renders the page image itself, so only
@@ -297,6 +373,14 @@ python -m evaluation.access_demo
 python -m evaluation.sql_safety_demo
 ```
 
+Task 4 (needs `OPENAI_API_KEY`; the first run downloads the embedding model):
+
+```
+python -m evaluation.ragas_eval
+python -m evaluation.failure_analysis
+python -m evaluation.client_summary
+```
+
 To show run 3, open `data\employee_handbook.docx` in Word, change a sentence, save, and ingest
 again. `git checkout data/employee_handbook.docx` puts the original back.
 
@@ -309,7 +393,9 @@ python -m pytest
 The tests use a fake embedding model and a copy of the data in a temporary folder. They cover every
 loader, the OCR fallback, the 3 runs, the metadata, every re-index reason, deleted files and the
 API (queue up, queue down, task states), BM25, rank fusion and the reranker, the SQL tools and the
-read-only user, routing with a fake LLM, the role filter and the salary question for employee and hr.
+read-only user, routing with a fake LLM, the role filter and the salary question for employee and hr,
+and the golden dataset, both RAGAS configs, resuming after a daily limit, the failure analysis and the
+client summary with a fake judge.
 Tests that need OCR are skipped if Tesseract is missing, and tests that need PostgreSQL are skipped if
 `READONLY_DATABASE_URL` cannot connect.
 
@@ -321,6 +407,8 @@ Tests that need OCR are skipped if Tesseract is missing, and tests that need Pos
 - The router is an LLM, so a very unusual question can get the wrong route. Unclear replies fall back
   to `both`.
 - The Google Drive connector is a design; the local folder sync is what runs.
+- 15 questions is a small test set: one question moves an average by about 0.08, so small differences
+  between configs are not meaningful. RAGAS scores also change a little between judge runs.
 
 ## Project structure
 
@@ -349,7 +437,12 @@ week5_final/
 │   ├── compare_search.py   hit rate @3 for BM25, vector, hybrid and hybrid + rerank
 │   ├── routing_demo.py     the route chosen for 6 questions
 │   ├── access_demo.py      salary question as employee and hr, leak check
-│   └── sql_safety_demo.py  proves "drop the leave table" cannot run
+│   ├── sql_safety_demo.py  proves "drop the leave table" cannot run
+│   ├── golden_dataset.jsonl 15 questions with ground truth and source
+│   ├── ragas_eval.py       RAGAS for Config A (no reranker) and Config B (reranker)
+│   ├── experiment_log.py   results/experiment_log.md with the decision
+│   ├── failure_analysis.py 3 worst questions: retrieval or generation, and one fix
+│   └── client_summary.py   one-page summary for the client
 ├── docs/
 │   └── connector_design.md Google Drive connector: schedule and last_synced_at
 ├── api/
@@ -357,7 +450,7 @@ week5_final/
 ├── tools/
 │   └── make_sample_data.py creates the 5 sample files
 ├── data/                   the 5 sources
-├── tests/                  73 tests
+├── tests/                  88 tests
 ├── config.py, config.yaml  settings: data folder, chunk size, roles
 ├── requirements.txt
 └── .env.example
