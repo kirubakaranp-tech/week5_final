@@ -91,6 +91,30 @@ SECURITY_POLICY_PAGES = [
     """,
 ]
 
+SALARY_REVISION_PAGES = [
+    """
+    <h2>Acme Analytics Pvt Ltd - Salary Revision 2026</h2>
+    <p><b>Policy code:</b> HR-SAL-26 &nbsp; <b>Classification:</b> Confidential, HR only &nbsp;
+    <b>Effective from:</b> 1 April 2026</p>
+    <h3>1. Budget</h3>
+    <p>The total budget for salary increases in 2026 is 8% of the yearly payroll.</p>
+    <h3>2. Increase by performance rating</h3>
+    <ul>
+    <li><b>Outstanding:</b> 12% increase on the fixed salary.</li>
+    <li><b>Exceeds expectations:</b> 9% increase.</li>
+    <li><b>Meets expectations:</b> 6% increase.</li>
+    <li><b>Needs improvement:</b> no increase; a review after 6 months.</li>
+    </ul>
+    <h3>3. Promotions</h3>
+    <p>An employee who is promoted gets an extra 10% on top of the increase for the rating.</p>
+    <h3>4. Timeline</h3>
+    <p>Ratings are final by 28 February 2026. Revision letters are sent by 25 March 2026, and the new
+    salary is paid from the April 2026 payroll.</p>
+    <h3>5. Confidentiality</h3>
+    <p>Individual increases must not be shared. Questions go to Priya Raman, HR Operations.</p>
+    """,
+]
+
 SCANNED_ANNEXURE = [
     "ANNEXURE A - LOST OR STOLEN DEVICE PROCEDURE",
     "",
@@ -274,6 +298,10 @@ def make_leave_workbook(path, request_count):
     workbook.save(path)
 
 
+def make_salary_revision(folder=DATA_FOLDER):
+    make_pdf(Path(folder) / "salary_revision_2026.pdf", SALARY_REVISION_PAGES, date(2026, 1, 20), "Salary Revision 2026")
+
+
 def main(folder=DATA_FOLDER, request_count=LEAVE_REQUESTS):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -282,7 +310,8 @@ def main(folder=DATA_FOLDER, request_count=LEAVE_REQUESTS):
              scanned_lines=SCANNED_ANNEXURE)
     make_handbook(folder / "employee_handbook.docx")
     make_leave_workbook(folder / "leave_data.xlsx", request_count)
-    print(f"Created 4 files in {folder}")
+    make_salary_revision(folder)
+    print(f"Created 5 files in {folder}")
 
 
 if __name__ == "__main__":

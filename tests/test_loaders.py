@@ -8,7 +8,8 @@ from ingestion.loaders import cell_text, created_date, load_document
 from tests.helpers import needs_ocr
 
 DATA = Path("data")
-FILES = ["leave_policy.pdf", "it_security_policy.pdf", "employee_handbook.docx", "leave_data.xlsx"]
+FILES = ["leave_policy.pdf", "it_security_policy.pdf", "employee_handbook.docx", "leave_data.xlsx",
+         "salary_revision_2026.pdf"]
 
 
 def by_place(items):
@@ -87,7 +88,8 @@ def test_unsupported_types_are_refused(tmp_path):
 def test_created_date_comes_from_the_document_properties():
     dates = {name: created_date(DATA / name) for name in FILES}
     assert dates == {"leave_policy.pdf": "2025-04-01", "it_security_policy.pdf": "2025-06-15",
-                     "employee_handbook.docx": "2025-01-10", "leave_data.xlsx": "2026-11-30"}
+                     "employee_handbook.docx": "2025-01-10", "leave_data.xlsx": "2026-11-30",
+                     "salary_revision_2026.pdf": "2026-01-20"}
 
 
 def test_cell_text():

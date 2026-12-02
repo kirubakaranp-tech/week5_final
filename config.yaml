@@ -7,3 +7,4 @@ roles: [employee, manager, hr]
 default_roles: [employee, manager, hr]
 file_roles:
   leave_data.xlsx: [manager, hr]
+  salary_revision_2026.pdf: [hr]

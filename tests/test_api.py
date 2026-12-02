@@ -81,4 +81,4 @@ def test_the_celery_task_runs_the_ingestion(project, monkeypatch):
     real_ingest_all = tasks.ingest_all
     monkeypatch.setattr(tasks, "ingest_all", lambda: real_ingest_all(project))
     result = tasks.ingest_documents.apply().get()
-    assert result["summary"] == "indexed 4 files, 150 chunks"
+    assert result["summary"] == "indexed 5 files, 152 chunks"
