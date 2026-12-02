@@ -32,3 +32,12 @@ def tesseract_installed():
 
 
 needs_ocr = pytest.mark.skipif(not tesseract_installed(), reason="Tesseract is not installed (set TESSERACT_CMD in .env)")
+
+
+class FakeCrossEncoder:
+    def predict(self, pairs):
+        scores = []
+        for query, text in pairs:
+            query_words = set(query.lower().split())
+            scores.append(sum(1 for word in text.lower().split() if word in query_words))
+        return scores
