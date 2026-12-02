@@ -94,6 +94,36 @@ The Celery worker runs the ingestion. `GET /ingest/{task_id}` shows `PENDING`, `
 - If the worker is stopped, the job waits in Redis and runs when the worker starts.
 - If Redis is down, the API answers `503` with a clear message instead of hanging.
 
+## Task 2: Hybrid search and reranking
+
+```
+python -m evaluation.compare_search
+```
+
+prints Y/N for 10 questions and the hit rate at top 3, and saves `results/search_comparison.md`.
+
+- **BM25** (`search/indexes.py`): a keyword index built from the same chunks as the vector store
+  (read back from Chroma, so both indexes always cover exactly the same chunks). The tokenizer keeps
+  codes together (`HR-LV-01`, `LR-1042`, `E017`) and drops small words like "what", "is", "the".
+- **Vector search**: the Chroma collection from Task 1 (all-MiniLM-L6-v2 embeddings).
+- **Hybrid** (`search/hybrid.py`): each method returns its top 20, and Reciprocal Rank Fusion adds
+  `1 / (60 + rank)` from each list. A chunk found by both methods moves up.
+- **Hybrid + rerank** (`search/rerank.py`): the hybrid top 20 is scored by the cross-encoder
+  `cross-encoder/ms-marco-MiniLM-L-6-v2`, which reads the question and the chunk together, and the
+  top 5 are kept.
+
+The 10 questions: 5 with exact codes (`HR-LV-01`, `IT-SEC-02`, `LR-1042`, `E017`, extension `4357`)
+and 5 meaning-based questions written without the document's own words (for example "Do my
+remaining days off roll over into January?" for "earned leave can be carried forward"). A hit means
+the one chunk that holds the answer is in the top 3.
+
+Why these questions: with my first meaning-based questions BM25 scored 9/10, because they reused
+the document's words ("unused", "stolen laptop"). Real users do not know the document's words, so
+the final questions are true paraphrases. BM25 now finds all 5 codes and only 1 of the 5
+paraphrases (6/10).
+
+The first run downloads the cross-encoder (about 90 MB).
+
 ## Decisions
 
 - **OCR with PyMuPDF + Tesseract, no Poppler:** PyMuPDF renders the page image itself, so only
@@ -161,7 +191,7 @@ python -m pytest
 
 The tests use a fake embedding model and a copy of the data in a temporary folder. They cover every
 loader, the OCR fallback, the 3 runs, the metadata, every re-index reason, deleted files and the
-API (queue up, queue down, task states). Tests that need OCR are skipped if Tesseract is missing.
+API (queue up, queue down, task states), BM25, rank fusion and the reranker. Tests that need OCR are skipped if Tesseract is missing.
 
 ## Known limitations
 
@@ -181,12 +211,18 @@ week5_final/
 │   ├── ingest.py           incremental ingestion and the run summary
 │   ├── celery_app.py       Celery app on Redis
 │   └── tasks.py            the ingest_documents task
+├── search/
+│   ├── indexes.py          BM25 index and vector search over the same chunks
+│   ├── hybrid.py           hybrid_search with Reciprocal Rank Fusion
+│   └── rerank.py           cross-encoder reranker: top 20 in, top 5 out
+├── evaluation/
+│   └── compare_search.py   hit rate @3 for BM25, vector, hybrid and hybrid + rerank
 ├── api/
 │   └── main.py             POST /ingest, GET /ingest/{task_id}, GET /health
 ├── tools/
 │   └── make_sample_data.py creates the 4 sample files
 ├── data/                   the 4 sources
-├── tests/                  35 tests
+├── tests/                  44 tests
 ├── config.py, config.yaml  settings: data folder, chunk size, roles
 ├── requirements.txt
 └── .env.example
