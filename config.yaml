@@ -1,0 +1,9 @@
+data_folder: data
+
+chunk_size: 500
+chunk_overlap: 50
+
+roles: [employee, manager, hr]
+default_roles: [employee, manager, hr]
+file_roles:
+  leave_data.xlsx: [manager, hr]
