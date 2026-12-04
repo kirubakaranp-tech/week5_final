@@ -14,30 +14,35 @@ EXCEL_FILE = Path("data") / "leave_data.xlsx"
 
 
 def read_balances(path=EXCEL_FILE):
+    balances = []
     workbook = load_workbook(path, read_only=True, data_only=True)
-    try:
-        rows = list(workbook["Leave Balances"].iter_rows(min_row=2, values_only=True))
-    finally:
-        workbook.close()
-    return [row for row in rows if row and row[0]]
+    for row in workbook["Leave Balances"].iter_rows(min_row=2, values_only=True):
+        if row and row[0]:
+            balances.append(row)
+    workbook.close()
+    return balances
 
 
 def load_data(conn, balances):
-    for emp_id, name, department, earned, sick, casual, as_of in balances:
+    for row in balances:
+        emp_id, name, department, earned, sick, casual, as_of = row
         conn.execute("INSERT INTO employees VALUES (%s, %s, %s)", (emp_id, name, department))
         conn.execute("INSERT INTO leave_balances VALUES (%s, %s, %s, %s, %s)", (emp_id, earned, sick, casual, as_of))
     return len(balances)
 
 
 def create_readonly_user(conn, database, user, password):
+    user_name = sql.Identifier(user)
     exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (user,)).fetchone()
-    command = "ALTER ROLE {} LOGIN PASSWORD {}" if exists else "CREATE ROLE {} LOGIN PASSWORD {}"
-    conn.execute(sql.SQL(command).format(sql.Identifier(user), sql.Literal(password)))
-    conn.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}").format(sql.Identifier(user)))
-    conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(database), sql.Identifier(user)))
-    conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(sql.Identifier(user)))
-    conn.execute(sql.SQL("GRANT SELECT ON employees, leave_balances TO {}").format(sql.Identifier(user)))
-    conn.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only = on").format(sql.Identifier(user)))
+    if exists:
+        conn.execute(sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(user_name, sql.Literal(password)))
+    else:
+        conn.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(user_name, sql.Literal(password)))
+    conn.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}").format(user_name))
+    conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(database), user_name))
+    conn.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(user_name))
+    conn.execute(sql.SQL("GRANT SELECT ON employees, leave_balances TO {}").format(user_name))
+    conn.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only = on").format(user_name))
 
 
 def main():
@@ -50,7 +55,8 @@ def main():
     if not readonly.get("password") or readonly["password"] == "CHOOSE_A_PASSWORD":
         print("Please choose a password for the read-only user in READONLY_DATABASE_URL.")
         return
-    database, user = readonly["dbname"], readonly["user"]
+    database = readonly["dbname"]
+    user = readonly["user"]
 
     with psycopg.connect(admin_url, autocommit=True) as conn:
         if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,)).fetchone():

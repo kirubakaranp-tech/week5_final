@@ -24,6 +24,6 @@ def project(tmp_path, monkeypatch):
 def indexed(project, monkeypatch):
     ingest_all(project)
     indexes.reset_bm25_index()
-    monkeypatch.setattr(rerank, "_model", FakeCrossEncoder())
+    monkeypatch.setattr(rerank, "cross_encoder", FakeCrossEncoder())
     yield project
     indexes.reset_bm25_index()

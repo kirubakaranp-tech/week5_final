@@ -21,48 +21,77 @@ QUESTIONS = [
     ("meaning", "What if I am often not on time in the morning?", "employee_handbook.docx", "after 10:00 am"),
 ]
 
-METHODS = {
-    "BM25": lambda question: bm25_search(question, TOP_K),
-    "Vector": lambda question: vector_search(question, TOP_K),
-    "Hybrid": lambda question: hybrid_search(question, TOP_K),
-    "Hybrid + rerank": lambda question: hybrid_rerank_search(question)[:TOP_K],
-}
+METHOD_NAMES = ["BM25", "Vector", "Hybrid", "Hybrid + rerank"]
+
+
+def run_method(method, question):
+    if method == "BM25":
+        return bm25_search(question, TOP_K)
+    if method == "Vector":
+        return vector_search(question, TOP_K)
+    if method == "Hybrid":
+        return hybrid_search(question, TOP_K)
+    return hybrid_rerank_search(question)[:TOP_K]
 
 
 def is_hit(results, source, must_contain):
-    return any(chunk["source"] == source and must_contain in chunk["text"] for chunk in results[:TOP_K])
+    for chunk in results[:TOP_K]:
+        if chunk["source"] == source and must_contain in chunk["text"]:
+            return True
+    return False
+
+
+def yes_no(hit):
+    if hit:
+        return "Y"
+    return "N"
 
 
 def compare():
     rows = []
+    totals = {}
+    for method in METHOD_NAMES:
+        totals[method] = 0
+
     for kind, question, source, must_contain in QUESTIONS:
-        hits = {name: is_hit(search(question), source, must_contain) for name, search in METHODS.items()}
+        hits = {}
+        for method in METHOD_NAMES:
+            hits[method] = is_hit(run_method(method, question), source, must_contain)
+            if hits[method]:
+                totals[method] = totals[method] + 1
         rows.append((kind, question, hits))
-    totals = {name: sum(hits[name] for _, _, hits in rows) for name in METHODS}
     return rows, totals
 
 
 def summary_line(totals):
-    return "Hit rate @3: " + " | ".join(f"{name} {total}/{len(QUESTIONS)}" for name, total in totals.items())
+    parts = []
+    for method in METHOD_NAMES:
+        parts.append(f"{method} {totals[method]}/{len(QUESTIONS)}")
+    return "Hit rate @3: " + " | ".join(parts)
 
 
 def write_report(rows, totals):
     lines = ["# Search comparison", "", f"Hit: the chunk with the answer is in the top {TOP_K} results.", "",
-             f"```\n{summary_line(totals)}\n```", "",
-             "| Type | Question | " + " | ".join(METHODS) + " |",
-             "|---|---|" + "---|" * len(METHODS)]
+             "```", summary_line(totals), "```", "",
+             "| Type | Question | " + " | ".join(METHOD_NAMES) + " |",
+             "|---|---|---|---|---|---|"]
     for kind, question, hits in rows:
-        lines.append(f"| {kind} | {question} | " + " | ".join("Y" if hits[name] else "N" for name in METHODS) + " |")
+        marks = []
+        for method in METHOD_NAMES:
+            marks.append(yes_no(hits[method]))
+        lines.append(f"| {kind} | {question} | " + " | ".join(marks) + " |")
     RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def main():
     rows, totals = compare()
-    width = max(len(question) for _, question, _ in rows)
-    print(f"{'Question':<{width}}  " + "  ".join(METHODS))
-    for _, question, hits in rows:
-        print(f"{question:<{width}}  " + "  ".join(f"{'Y' if hits[name] else 'N':<{len(name)}}" for name in METHODS))
+    for kind, question, hits in rows:
+        marks = []
+        for method in METHOD_NAMES:
+            marks.append(f"{method}: {yes_no(hits[method])}")
+        print(question)
+        print("    " + "   ".join(marks))
     print()
     print(summary_line(totals))
     write_report(rows, totals)

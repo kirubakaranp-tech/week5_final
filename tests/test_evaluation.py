@@ -1,4 +1,3 @@
-import asyncio
 import json
 import re
 from types import SimpleNamespace
@@ -25,7 +24,7 @@ class FakeMetric:
     def __init__(self, name):
         self.name = name
 
-    async def ascore(self, **inputs):
+    def score(self, **inputs):
         contexts = inputs.get("retrieved_contexts", [])
         if self.name == "context_precision":
             useful = [text for text in contexts if not text.startswith(("Leave Balances.", "Leave Requests."))]
@@ -86,24 +85,27 @@ def test_said_i_dont_know(text, expected):
 def test_score_row_handles_unanswerable_no_contexts_and_nan():
     metrics = fake_metrics()
     unanswerable = {"question": "Dog?", "answer": "I don't know.", "source": "none", "contexts": []}
-    assert asyncio.run(ragas_eval.score_row(metrics, unanswerable)) == {"said_i_dont_know": True}
+    assert ragas_eval.score_row(metrics, unanswerable) == {"said_i_dont_know": True}
 
     empty = {"question": "Q", "answer": "I don't know.", "ground_truth": "x", "source": "a.pdf", "contexts": []}
-    scores = asyncio.run(ragas_eval.score_row(metrics, empty))
+    scores = ragas_eval.score_row(metrics, empty)
     assert scores["faithfulness"] == scores["context_precision"] == scores["context_recall"] == 0.0
 
     nan_row = {"question": "E017 balance?", "answer": "16", "ground_truth": "16", "source": "a", "contexts": ["16"]}
-    assert asyncio.run(ragas_eval.score_row(metrics, nan_row))["answer_relevancy"] is None
+    assert ragas_eval.score_row(metrics, nan_row)["answer_relevancy"] is None
 
 
 def test_a_daily_limit_error_stops_the_run():
     class LimitedMetric:
-        async def ascore(self, **inputs):
+        def score(self, **inputs):
             raise RuntimeError("Rate limit reached for model on tokens per day (TPD): Limit 200000")
 
     row = {"question": "Q", "answer": "A", "ground_truth": "G", "source": "a.pdf", "contexts": ["c"]}
-    with pytest.raises(ragas_eval.DailyLimitReached):
-        asyncio.run(ragas_eval.score_row({name: LimitedMetric() for name in ragas_eval.METRICS}, row))
+    metrics = {}
+    for name in ragas_eval.METRICS:
+        metrics[name] = LimitedMetric()
+    with pytest.raises(RuntimeError, match="per day"):
+        ragas_eval.score_row(metrics, row)
 
 
 def test_both_configs_are_scored_logged_and_resumed(evaluation, capsys):

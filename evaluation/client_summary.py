@@ -8,32 +8,52 @@ SUMMARY_FILE = Path("results") / "client_summary.md"
 
 
 def percent(value):
-    return "n/a" if value is None else f"{round(value * 100)}%"
+    if value is None:
+        return "n/a"
+    return f"{round(value * 100)}%"
 
 
 def out_of_10(value):
-    return "n/a" if value is None else f"{round(value * 10)} out of 10"
+    if value is None:
+        return "n/a"
+    return f"{round(value * 10)} out of 10"
 
 
 def failure_lines():
     if not FIX_FILE.exists():
         return ["The analysis of the weakest questions has not been run yet."]
-    fix = json.loads(FIX_FILE.read_text(encoding="utf-8"))
-    kinds = [question["failure"] for question in fix["questions"]]
-    retrieval = kinds.count("retrieval")
-    lines = [f"We looked closely at the 3 weakest answers. {retrieval} came from finding the wrong pages "
-             f"(retrieval) and {len(kinds) - retrieval} from how the answer was written (generation)."]
+    with open(FIX_FILE, encoding="utf-8") as file:
+        fix = json.load(file)
+
+    retrieval = 0
+    generation = 0
+    for question in fix["questions"]:
+        if question["failure"] == "retrieval":
+            retrieval = retrieval + 1
+        else:
+            generation = generation + 1
+
+    fix_name = fix["fix"].split(":")[0].lower()
     fixed = ", ".join(fix["fixed"]) or "none of them"
-    lines.append(f"We tried one fix ({fix['fix'].split(':')[0].lower()}) and re-tested those 3 questions: "
-                 f"fixed {fixed}. The fix is {'now part of the assistant' if fix['kept'] else 'not used, because it did not help enough'}.")
-    return lines
+    if fix["kept"]:
+        outcome = "now part of the assistant"
+    else:
+        outcome = "not used, because it did not help enough"
+    return [f"We looked closely at the 3 weakest answers. {retrieval} came from finding the wrong pages "
+            f"(retrieval) and {generation} from how the answer was written (generation).",
+            f"We tried one fix ({fix_name}) and re-tested those 3 questions: fixed {fixed}. The fix is {outcome}."]
 
 
 def build_summary(finished):
     best = best_config(finished)
-    new, without, with_reranker = finished[best]["summary"], finished["A"]["summary"], finished["B"]["summary"]
+    new = finished[best]["summary"]
+    without = finished["A"]["summary"]
+    with_reranker = finished["B"]["summary"]
     faithfulness = new["faithfulness"]
     precision = new["context_precision"]
+    unsupported = None
+    if faithfulness is not None:
+        unsupported = 1 - faithfulness
     lines = [
         "# HR Assistant: answer quality summary", "",
         f"For: Acme Analytics HR leadership | Date: {date.today().strftime('%d %B %Y')}", "",
@@ -49,7 +69,7 @@ def build_summary(finished):
         "documents. A faithful answer can be checked against the source shown under it. An unfaithful answer is "
         "a made-up rule, for example a wrong number of leave days, which leads to a wrong decision, an "
         f"employee complaint or a payroll correction. At {percent(faithfulness)}, roughly "
-        f"{out_of_10(1 - faithfulness if faithfulness is not None else None)} facts still need care, so "
+        f"{out_of_10(unsupported)} facts still need care, so "
         "answers about pay and leave should be confirmed from the linked source before acting on them.", "",
         "**Context precision: does it read the right pages?** Before answering, the assistant pulls 5 passages "
         "from about 150 pieces of your documents and leave data. Context precision measures whether the useful "
@@ -68,7 +88,8 @@ def build_summary(finished):
         "much like a colleague who skims 20 pages and hands over the 5 that matter.",
     ]
     if best == "B":
-        lines.append("It adds a little time per question but gives the AI model better pages, so we recommend keeping it.")
+        lines.append("It adds a little time per question but gives the AI model better pages, "
+                     "so we recommend keeping it.")
     else:
         lines.append("On your documents it did not improve the results, so we recommend the simpler setup without it.")
     lines += ["", "## Where it is still weak", ""]

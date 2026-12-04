@@ -1,4 +1,4 @@
-from search.indexes import bm25_search, vector_search
+from search.indexes import bm25_search, by_score, vector_search
 
 RRF_K = 60
 CANDIDATES = 20
@@ -8,12 +8,25 @@ def reciprocal_rank_fusion(result_lists, k):
     scores = {}
     chunks = {}
     for results in result_lists:
-        for rank, chunk in enumerate(results, start=1):
-            scores[chunk["id"]] = scores.get(chunk["id"], 0.0) + 1 / (RRF_K + rank)
-            chunks.setdefault(chunk["id"], chunk)
-    best = sorted(scores, key=lambda chunk_id: scores[chunk_id], reverse=True)[:k]
-    return [dict(chunks[chunk_id], score=scores[chunk_id]) for chunk_id in best]
+        rank = 0
+        for chunk in results:
+            rank = rank + 1
+            chunk_id = chunk["id"]
+            if chunk_id not in scores:
+                scores[chunk_id] = 0.0
+                chunks[chunk_id] = chunk
+            scores[chunk_id] = scores[chunk_id] + 1 / (RRF_K + rank)
+
+    fused = []
+    for chunk_id in scores:
+        chunk = dict(chunks[chunk_id])
+        chunk["score"] = scores[chunk_id]
+        fused.append(chunk)
+    fused.sort(key=by_score, reverse=True)
+    return fused[:k]
 
 
 def hybrid_search(query, k=5, candidates=CANDIDATES, role=None):
-    return reciprocal_rank_fusion([bm25_search(query, candidates, role), vector_search(query, candidates, role)], k)
+    keyword_results = bm25_search(query, candidates, role)
+    meaning_results = vector_search(query, candidates, role)
+    return reciprocal_rank_fusion([keyword_results, meaning_results], k)

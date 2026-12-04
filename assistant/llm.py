@@ -10,7 +10,8 @@ MODEL = os.getenv("OPENAI_MODEL", "openai/gpt-oss-120b")
 
 def chat(messages, tools=None):
     client = OpenAI(max_retries=5)
-    options = {"model": MODEL, "messages": messages, "temperature": 0}
     if tools:
-        options["tools"] = tools
-    return client.chat.completions.create(**options).choices[0].message
+        response = client.chat.completions.create(model=MODEL, messages=messages, tools=tools, temperature=0)
+    else:
+        response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0)
+    return response.choices[0].message

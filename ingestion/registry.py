@@ -6,18 +6,17 @@ REGISTRY_FILE = Path("index_registry.json")
 
 
 def file_hash(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as file:
-        for block in iter(lambda: file.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+    content = Path(path).read_bytes()
+    return hashlib.sha256(content).hexdigest()
 
 
 def load_registry():
-    if REGISTRY_FILE.exists():
-        return json.loads(REGISTRY_FILE.read_text(encoding="utf-8"))
-    return {}
+    if not REGISTRY_FILE.exists():
+        return {}
+    with open(REGISTRY_FILE, encoding="utf-8") as file:
+        return json.load(file)
 
 
 def save_registry(registry):
-    REGISTRY_FILE.write_text(json.dumps(registry, indent=2), encoding="utf-8")
+    with open(REGISTRY_FILE, "w", encoding="utf-8") as file:
+        json.dump(registry, file, indent=2)

@@ -33,7 +33,8 @@ Document context:
 
 
 def decide_route(question):
-    reply = (chat([{"role": "user", "content": ROUTER_PROMPT.format(question=question)}]).content or "").strip().lower()
+    message = chat([{"role": "user", "content": ROUTER_PROMPT.format(question=question)}])
+    reply = (message.content or "").strip().lower()
     for route in ROUTES:
         if reply.startswith(route):
             return route
@@ -42,10 +43,14 @@ def decide_route(question):
 
 def describe_call(name, arguments_text):
     try:
-        values = json.loads(arguments_text or "{}").values()
-    except (json.JSONDecodeError, AttributeError):
-        values = []
-    return f"{name}({', '.join(str(value) for value in values)})"
+        arguments = json.loads(arguments_text or "{}")
+    except json.JSONDecodeError:
+        arguments = {}
+    values = []
+    if isinstance(arguments, dict):
+        for value in arguments.values():
+            values.append(str(value))
+    return f"{name}({', '.join(values)})"
 
 
 def check_role(role):
@@ -54,46 +59,70 @@ def check_role(role):
         raise ValueError(f"Unknown role {role!r}. Use one of {roles}.")
 
 
+def find_chunks(question, role, search):
+    chunks = []
+    for chunk in search(question, role=role):
+        if allowed(chunk, role):
+            chunks.append(chunk)
+    return chunks
+
+
+def build_context(chunks):
+    parts = []
+    for chunk in chunks:
+        parts.append(f"[{chunk['source']} ({chunk['page_or_section']})]\n{chunk['text']}")
+    if not parts:
+        return "(none)"
+    return "\n\n".join(parts)
+
+
+def assistant_entry(message):
+    calls = []
+    for call in message.tool_calls:
+        calls.append({
+            "id": call.id,
+            "type": "function",
+            "function": {"name": call.function.name, "arguments": call.function.arguments},
+        })
+    return {"role": "assistant", "content": message.content or "", "tool_calls": calls}
+
+
 def answer_question(question, role, route=None, search=None, answer_prompt=ANSWER_PROMPT):
     check_role(role)
-    route = route or decide_route(question)
-    search = search or hybrid_rerank_search
+    if route is None:
+        route = decide_route(question)
+    if search is None:
+        search = hybrid_rerank_search
     result = {"question": question, "role": role, "route": route, "answer": NO_ANSWER, "sources": [],
               "contexts": [], "tool_calls": []}
 
     chunks = []
-    if route in ("rag", "both"):
-        chunks = [chunk for chunk in search(question, role=role) if allowed(chunk, role)]
-    result["contexts"] = [chunk["text"] for chunk in chunks]
+    if route == "rag" or route == "both":
+        chunks = find_chunks(question, role, search)
     for chunk in chunks:
+        result["contexts"].append(chunk["text"])
         source = f"{chunk['source']} ({chunk['page_or_section']})"
         if source not in result["sources"]:
             result["sources"].append(source)
 
-    tools = tool_schemas(role) if route in ("sql", "both") else []
+    tools = []
+    if route == "sql" or route == "both":
+        tools = tool_schemas(role)
     if not chunks and not tools:
         return result
 
-    context = "\n\n".join(f"[{chunk['source']} ({chunk['page_or_section']})]\n{chunk['text']}" for chunk in chunks)
     messages = [
-        {"role": "system", "content": answer_prompt.format(context=context or "(none)")},
+        {"role": "system", "content": answer_prompt.format(context=build_context(chunks))},
         {"role": "user", "content": question},
     ]
-    for _ in range(MAX_TOOL_ROUNDS):
-        message = chat(messages, tools or None)
+    for round_number in range(MAX_TOOL_ROUNDS):
+        message = chat(messages, tools)
         if not message.tool_calls:
-            result["answer"] = " ".join((message.content or "").split()) or NO_ANSWER
+            answer = " ".join((message.content or "").split())
+            result["answer"] = answer or NO_ANSWER
             return result
 
-        messages.append({
-            "role": "assistant",
-            "content": message.content or "",
-            "tool_calls": [
-                {"id": call.id, "type": "function",
-                 "function": {"name": call.function.name, "arguments": call.function.arguments}}
-                for call in message.tool_calls
-            ],
-        })
+        messages.append(assistant_entry(message))
         for call in message.tool_calls:
             output = run_tool(call.function.name, call.function.arguments, role)
             call_text = describe_call(call.function.name, call.function.arguments)
@@ -113,7 +142,8 @@ def main(arguments):
     result = answer_question(" ".join(arguments[1:]), arguments[0])
     print(f"Role: {result['role']} | Route: {result['route']}")
     print(f"Answer: {result['answer']}")
-    print(f"Sources: {', '.join(result['sources']) or 'none'}")
+    sources = ", ".join(result["sources"]) or "none"
+    print(f"Sources: {sources}")
     return result
 
 

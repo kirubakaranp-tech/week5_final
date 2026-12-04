@@ -21,7 +21,7 @@ def connect_readonly():
 
 
 def get_leave_balance(emp_id):
-    if not isinstance(emp_id, str) or not re.fullmatch(r"E\d{3}", emp_id):
+    if not isinstance(emp_id, str) or re.fullmatch(r"E\d{3}", emp_id) is None:
         return {"error": "emp_id must look like E001"}
     with connect_readonly() as conn:
         row = conn.execute(LEAVE_BALANCE_SQL, (emp_id,)).fetchone()
@@ -56,16 +56,19 @@ TOOLS = {
 
 def tool_schemas(role):
     schemas = []
-    for name, tool in TOOLS.items():
-        if role in tool["roles"]:
-            schemas.append({
-                "type": "function",
-                "function": {
-                    "name": name,
-                    "description": tool["description"],
-                    "parameters": {"type": "object", "properties": tool["parameters"], "required": list(tool["parameters"])},
-                },
-            })
+    for name in TOOLS:
+        tool = TOOLS[name]
+        if role not in tool["roles"]:
+            continue
+        required = list(tool["parameters"].keys())
+        schemas.append({
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": tool["description"],
+                "parameters": {"type": "object", "properties": tool["parameters"], "required": required},
+            },
+        })
     return schemas
 
 

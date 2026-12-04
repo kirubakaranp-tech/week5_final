@@ -4,6 +4,8 @@ Week 5 final assessment. One search assistant across policy PDFs, a Word handboo
 and an HR database, with a production-style ingestion and retrieval pipeline, secured by role and
 measured with RAGAS. Acme Analytics is a made-up company and all data is synthetic.
 
+The code is written to be simple: plain functions, dictionaries, lists and loops. `HOW_IT_WORKS.md` explains every file and function in plain words.
+
 ## Task 1: Multi-format ingestion
 
 ```
@@ -450,6 +452,7 @@ week5_final/
 ├── tools/
 │   └── make_sample_data.py creates the 5 sample files
 ├── data/                   the 5 sources
+├── HOW_IT_WORKS.md         plain explanation of every file
 ├── tests/                  88 tests
 ├── config.py, config.yaml  settings: data folder, chunk size, roles
 ├── requirements.txt

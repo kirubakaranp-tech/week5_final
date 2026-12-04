@@ -22,21 +22,24 @@ def clean(text):
 
 def main():
     results = []
+    correct = 0
     for question, expected in QUESTIONS:
         result = answer_question(question, ROLE)
         results.append((expected, result))
+        if result["route"] == expected:
+            correct = correct + 1
+        sources = ", ".join(result["sources"]) or "none"
         print(f"[{result['route']:4}] (expected {expected}) {question}")
         print(f"       -> {result['answer']}")
-        print(f"       sources: {', '.join(result['sources']) or 'none'}")
-
-    correct = sum(1 for expected, result in results if result["route"] == expected)
+        print(f"       sources: {sources}")
     print(f"\nRoute as expected for {correct}/{len(results)} questions")
 
     lines = ["# Routing", "", f"Role: {ROLE}. Route as expected for {correct}/{len(results)} questions.", "",
              "| Question | Expected | Route chosen | Answer | Sources |", "|---|---|---|---|---|"]
     for expected, result in results:
+        sources = ", ".join(result["sources"]) or "none"
         lines.append(f"| {clean(result['question'])} | {expected} | {result['route']} | {clean(result['answer'])} | "
-                     f"{clean(', '.join(result['sources']) or 'none')} |")
+                     f"{clean(sources)} |")
     RESULTS_FILE.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Saved {RESULTS_FILE}")

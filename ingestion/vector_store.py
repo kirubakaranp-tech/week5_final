@@ -17,12 +17,17 @@ def get_collection():
 def replace_chunks(source, chunks):
     collection = get_collection()
     collection.delete(where={"source": source})
-    if chunks:
-        collection.add(
-            ids=[chunk["id"] for chunk in chunks],
-            documents=[chunk["text"] for chunk in chunks],
-            metadatas=[chunk["metadata"] for chunk in chunks],
-        )
+    if not chunks:
+        return
+
+    ids = []
+    texts = []
+    metadatas = []
+    for chunk in chunks:
+        ids.append(chunk["id"])
+        texts.append(chunk["text"])
+        metadatas.append(chunk["metadata"])
+    collection.add(ids=ids, documents=texts, metadatas=metadatas)
 
 
 def delete_source(source):
@@ -32,13 +37,16 @@ def delete_source(source):
 def mark_synced(source, synced_at):
     collection = get_collection()
     found = collection.get(where={"source": source}, include=["metadatas"])
-    if found["ids"]:
-        metadatas = [dict(metadata, last_synced_at=synced_at) for metadata in found["metadatas"]]
-        collection.update(ids=found["ids"], metadatas=metadatas)
+    if not found["ids"]:
+        return
+    for metadata in found["metadatas"]:
+        metadata["last_synced_at"] = synced_at
+    collection.update(ids=found["ids"], metadatas=found["metadatas"])
 
 
 def count_chunks(source=None):
     collection = get_collection()
     if source is None:
         return collection.count()
-    return len(collection.get(where={"source": source}, include=[])["ids"])
+    found = collection.get(where={"source": source}, include=[])
+    return len(found["ids"])
