@@ -1,0 +1,16 @@
+x-cloudwatch: &cloudwatch
+  logging:
+    driver: awslogs
+    options:
+      awslogs-region: ap-south-1
+      awslogs-group: hr-assistant
+      awslogs-create-group: "true"
+      tag: "{{.Name}}"
+
+services:
+  api: *cloudwatch
+  worker: *cloudwatch
+  setup: *cloudwatch
+  db: *cloudwatch
+  qdrant: *cloudwatch
+  redis: *cloudwatch
