@@ -57,25 +57,10 @@ docker compose exec api python -m evaluation.smoke_test
 
 ## Deploy to EC2
 
-1. Launch an Ubuntu 24.04 instance (t3.medium, 30 GB disk). Security group: SSH (22) and 8000 from
-   **My IP** only. Nothing else is open.
-2. On the server:
-
-```
-curl -fsSL https://get.docker.com | sudo sh
-sudo usermod -aG docker ubuntu
-git clone -b feature/production https://github.com/kirubakaranp-tech/week5_final.git
-cd week5_final
-nano .env
-chmod 600 .env
-docker compose up -d --build
-```
-
-3. From my laptop: open `http://<ec2-public-ip>:8000/health`, then
-   `$env:API_URL="http://<ec2-public-ip>:8000"; python -m evaluation.smoke_test`
-
-The `.env` on the server has new production values (new `SECRET_KEY` and passwords) and is never
-copied to GitHub.
+Follow `docs/runbook.md`: server setup, deploy, smoke tests, rollback, CloudWatch logs and
+troubleshooting. On the server the app starts with
+`docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build`
+(`docker-compose.aws.yml` sends the container logs to CloudWatch).
 
 ## Tests
 
