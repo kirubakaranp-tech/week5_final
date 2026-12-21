@@ -1,0 +1,11 @@
+.venv
+venv
+.git
+.env
+__pycache__
+.pytest_cache
+.ragas_cache
+chroma_db
+index_registry.json
+.idea
+.vscode

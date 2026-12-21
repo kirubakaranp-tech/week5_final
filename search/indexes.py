@@ -39,10 +39,9 @@ def by_score(chunk):
 
 
 def load_chunks():
-    found = vector_store.get_collection().get(include=["documents", "metadatas"])
     chunks = []
-    for number in range(len(found["ids"])):
-        chunks.append(make_chunk(found["ids"][number], found["documents"][number], found["metadatas"][number], 0.0))
+    for chunk_id, text, metadata in vector_store.all_chunks():
+        chunks.append(make_chunk(chunk_id, text, metadata, 0.0))
     if not chunks:
         raise RuntimeError("The vector store is empty. Run python -m ingestion.ingest first.")
     return chunks
@@ -80,19 +79,10 @@ def bm25_search(query, k=5, role=None):
 
 
 def vector_search(query, k=5, role=None):
-    collection = vector_store.get_collection()
-    count = collection.count()
-    if count == 0:
+    if vector_store.count_chunks() == 0:
         raise RuntimeError("The vector store is empty. Run python -m ingestion.ingest first.")
 
-    where = None
-    if role:
-        where = {"allowed_roles": {"$contains": role}}
-    found = collection.query(query_texts=[query], n_results=min(k, count), where=where,
-                             include=["documents", "metadatas", "distances"])
-
     results = []
-    for number in range(len(found["ids"][0])):
-        results.append(make_chunk(found["ids"][0][number], found["documents"][0][number],
-                                  found["metadatas"][0][number], 1 - found["distances"][0][number]))
+    for chunk_id, text, metadata, score in vector_store.search(query, k, role):
+        results.append(make_chunk(chunk_id, text, metadata, score))
     return results

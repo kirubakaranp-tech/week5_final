@@ -1,0 +1,94 @@
+services:
+  api:
+    build: .
+    image: hr-assistant:latest
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      REDIS_URL: redis://redis:6379/0
+      READONLY_DATABASE_URL: postgresql://acme_readonly:${READONLY_DB_PASSWORD}@db:5432/acme_hr
+      TESSERACT_CMD: ""
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend
+
+  worker:
+    build: .
+    image: hr-assistant:latest
+    command: celery -A ingestion.celery_app worker --loglevel=info
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      REDIS_URL: redis://redis:6379/0
+      READONLY_DATABASE_URL: postgresql://acme_readonly:${READONLY_DB_PASSWORD}@db:5432/acme_hr
+      TESSERACT_CMD: ""
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    networks:
+      - backend
+
+  setup:
+    build: .
+    image: hr-assistant:latest
+    command: sh -c "python -m database.setup_db && python -m ingestion.ingest"
+    env_file: .env
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      DATABASE_ADMIN_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/postgres
+      READONLY_DATABASE_URL: postgresql://acme_readonly:${READONLY_DB_PASSWORD}@db:5432/acme_hr
+      TESSERACT_CMD: ""
+    depends_on:
+      db:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks:
+      - backend
+
+  db:
+    image: postgres:16
+    env_file: .env
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - backend
+
+  qdrant:
+    image: qdrant/qdrant
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - backend
+
+  redis:
+    image: redis:7
+    networks:
+      - backend
+
+volumes:
+  postgres_data:
+  qdrant_data:
+
+networks:
+  backend:
