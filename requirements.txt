@@ -3,7 +3,7 @@ pytesseract
 Pillow
 python-docx>=1.1
 openpyxl
-chromadb>=1.5.9
+qdrant-client
 rank_bm25
 sentence-transformers
 pyyaml
@@ -11,6 +11,10 @@ python-dotenv
 celery
 redis
 fastapi
+python-multipart
+python-jose
+passlib[bcrypt]
+bcrypt==4.0.1
 uvicorn[standard]
 httpx
 psycopg[binary]

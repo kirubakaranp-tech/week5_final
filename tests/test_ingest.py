@@ -25,7 +25,7 @@ def file_entry(result, name):
 
 
 def stored_metadata():
-    return vector_store.get_collection().get(include=["metadatas"])["metadatas"]
+    return [metadata for chunk_id, text, metadata in vector_store.all_chunks()]
 
 
 @needs_ocr
@@ -105,9 +105,9 @@ def test_a_deleted_file_is_removed_from_the_index(project):
 
 
 @needs_ocr
-def test_a_missing_vector_store_is_built_again(project, tmp_path, monkeypatch):
+def test_a_missing_vector_store_is_built_again(project, monkeypatch):
     ingest_all(project)
-    monkeypatch.setattr(vector_store, "CHROMA_FOLDER", tmp_path / "fresh_chroma_db")
+    monkeypatch.setattr(vector_store, "client", None)
     result = ingest_all(project)
     assert {file["reason"] for file in result["files"]} == {"missing from the vector store"}
     assert result["chunks_in_store"] == 152

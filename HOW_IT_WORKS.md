@@ -7,7 +7,7 @@ Read it once from top to bottom with the code open next to it.
 
 ```
 data/ (PDF, Word, Excel)
-   -> ingestion: read each file, cut the text into chunks, store them in Chroma   (Task 1)
+   -> ingestion: read each file, cut the text into chunks, store them in Qdrant   (Task 1)
    -> search: find the best chunks for a question (BM25 + vector + reranker)      (Task 2)
    -> assistant: decide rag / sql / both, ask the LLM, answer with sources         (Task 3)
    -> evaluation: measure the answers with RAGAS and report                        (Task 4)
@@ -74,15 +74,23 @@ Every loader returns a list of *items*. One item is one page (PDF), one section 
   even one byte of the file changes.
 - **`load_registry()`** and **`save_registry(registry)`** read and write the JSON file.
 
-### ingestion/vector_store.py: Chroma
+### ingestion/vector_store.py: Qdrant
 
-Chroma stores each chunk with its embedding (a list of numbers for its meaning) and its metadata.
+Qdrant is the vector database. It stores each chunk as a *point*: its embedding (384 numbers for its
+meaning, made by the `all-MiniLM-L6-v2` model) and a payload with the text and the metadata.
+The address comes from `QDRANT_URL` (`http://localhost:6333`, or `http://qdrant:6333` in Docker).
 
-- **`get_collection()`** opens the `chroma_db` folder and the `company_documents` collection.
-- **`replace_chunks(source, chunks)`** deletes the old chunks of one file and adds the new ones.
+- **`get_client()`** connects to Qdrant once and creates the `company_documents` collection if it is missing.
+- **`embed(texts)`** turns texts into embeddings. The model is loaded only the first time.
+- **`make_filter(source, role)`** builds a Qdrant filter: only one file, and/or only chunks whose
+  `allowed_roles` contains the role.
+- **`replace_chunks(source, chunks)`** deletes the old chunks of one file and adds the new ones. Qdrant ids
+  must be numbers or UUIDs, so the chunk id is turned into a UUID and also kept in the payload.
 - **`delete_source(source)`** deletes all chunks of a file that was removed from `data/`.
 - **`mark_synced(source, synced_at)`** only updates `last_synced_at` on the chunks of an unchanged file.
 - **`count_chunks(source=None)`** counts all chunks, or the chunks of one file.
+- **`all_chunks()`** reads every chunk back, page by page (for BM25).
+- **`search(query, k, role)`** returns the `k` chunks closest in meaning that the role may see.
 
 ### ingestion/ingest.py: the 3 runs
 
@@ -90,11 +98,11 @@ Chroma stores each chunk with its embedding (a list of numbers for its meaning) 
   (`~$...`) and hidden files.
 - **`change_reason(path, entry, digest, config)`** answers "must this file be indexed again?":
   new file, content changed (another sha256), roles changed, chunk settings changed, or its chunks are
-  missing from Chroma. `None` means unchanged.
+  missing from Qdrant. `None` means unchanged.
 - **`make_chunks(path, config, synced_at)`** loads the file, cuts every item into chunks and gives
   each chunk its metadata: source, page_or_section, method, file_type, created, last_synced_at,
   allowed_roles and chunk number.
-- **`index_file(...)`** stores the chunks in Chroma and builds the new registry entry.
+- **`index_file(...)`** stores the chunks in Qdrant and builds the new registry entry.
 - **`ingest_all(config)`** is the main function: for each file, skip it if unchanged or index it,
   save the registry after every file, delete files that are gone, then count everything.
 - **`summary_line(result)`** builds `indexed 5 files, 152 chunks` or `5 unchanged -> skipped`.
@@ -108,8 +116,11 @@ a separate worker program (Celery) does the job.
 - `celery_app.py` creates the Celery app and the hourly `beat_schedule` (`SYNC_EVERY_MINUTES`).
 - `tasks.py` has one task, `ingest_documents`, which just calls `ingest_all()`.
 - `api/main.py` (FastAPI):
-  - `GET /health` answers `ok`.
-  - `POST /ingest` calls `ingest_documents.delay()`, which puts the job on the queue and returns at
+  - `POST /login` checks the user in `api/auth.py` and returns a JWT token with the user's role.
+  - `POST /ask` answers a question with `answer_question`, using the role from the token.
+  - `GET /health` checks Qdrant, PostgreSQL and Redis and returns 503 if one is down.
+  - Every request is logged as one JSON line with a `request_id` (also sent back in `X-Request-ID`).
+  - `POST /ingest` (hr only) calls `ingest_documents.delay()`, which puts the job on the queue and returns at
     once with a task id (status 202). If Redis is down it answers 503.
   - `GET /ingest/{task_id}` asks Celery for the status: PENDING, STARTED, SUCCESS (with the result) or
     FAILURE (with the error).
@@ -121,16 +132,15 @@ a separate worker program (Celery) does the job.
 - **`tokenize(text)`** makes the text small, splits it into words, keeps codes like `HR-LV-01`
   together, and drops small words like "the" and "what" (`STOPWORDS`).
 - **`allowed(chunk, role)`** is `True` when the role is in the chunk's `allowed_roles`.
-- **`load_chunks()`** reads every chunk back from Chroma, so BM25 and vector search use exactly the
+- **`load_chunks()`** reads every chunk back from Qdrant, so BM25 and vector search use exactly the
   same chunks.
 - **`build_bm25_index()`** tokenizes every chunk and builds the BM25 index once. It is kept in the
   variables `bm25_model` and `bm25_chunks`, so the next search does not build it again.
   **`reset_bm25_index()`** empties them (the tests use this).
 - **`bm25_search(query, k, role)`** scores every chunk for the query words, keeps the chunks with a
   score above 0 that the role may see, sorts them best first and returns the top `k`.
-- **`vector_search(query, k, role)`** asks Chroma for the chunks closest in meaning. The role filter
-  `where={"allowed_roles": {"$contains": role}}` is part of the Chroma query, so chunks the role may
-  not see are never returned.
+- **`vector_search(query, k, role)`** asks Qdrant for the chunks closest in meaning. The role filter is
+  part of the Qdrant query, so chunks the role may not see are never returned.
 - **`make_chunk(...)`** builds one result dictionary; **`by_score(chunk)`** tells `sort` to sort by score.
 
 ### search/hybrid.py: combine both
@@ -304,11 +314,11 @@ only a helper that made the sample data; you do not need to change it.
 
 ## tests/
 
-- **`helpers.py`**: `FakeEmbedding` (a fake embedding model, so tests need no download),
+- **`helpers.py`**: `fake_embed` (a fake embedding model, so tests need no download),
   `FakeCrossEncoder` (scores a chunk by how many question words it contains), and the markers
   `needs_ocr` and `needs_db`, which skip a test when Tesseract or PostgreSQL is missing.
 - **`conftest.py`**: the `project` fixture copies `data/` to a temporary folder and points the
-  registry and Chroma there, so tests never touch your real index. `indexed` also runs the
+  registry to a temporary file and uses an in-memory Qdrant, so tests never touch your real index. `indexed` also runs the
   ingestion and puts the fake cross-encoder in place.
 - One test file per part: `test_loaders`, `test_chunking`, `test_ingest`, `test_api`, `test_search`,
   `test_sql_tools`, `test_router`, `test_evaluation`. The tests use fake LLM replies and a fake RAGAS

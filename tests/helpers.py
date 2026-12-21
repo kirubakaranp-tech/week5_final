@@ -1,26 +1,10 @@
-import chromadb
 import pytest
 
 from ingestion import loaders
 
 
-class FakeEmbedding(chromadb.EmbeddingFunction):
-    def __init__(self):
-        pass
-
-    def __call__(self, input):
-        return [[float(len(text) % 11), float(text.lower().count("leave")), 1.0] for text in input]
-
-    @staticmethod
-    def name():
-        return "fake"
-
-    def get_config(self):
-        return {}
-
-    @staticmethod
-    def build_from_config(config):
-        return FakeEmbedding()
+def fake_embed(texts):
+    return [[float(len(text) % 11), float(text.lower().count("leave")), 1.0] for text in texts]
 
 
 def tesseract_installed():
