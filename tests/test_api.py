@@ -22,6 +22,7 @@ def all_up(monkeypatch):
     monkeypatch.setattr(main.vector_store, "count_chunks", lambda: 152)
     monkeypatch.setattr(main, "connect_readonly", lambda: FakeConnection())
     monkeypatch.setattr(main.redis.Redis, "from_url", lambda url, socket_connect_timeout: FakeRedis())
+    monkeypatch.setattr(main, "llm_status", lambda: "ok")
 
 
 class FakeConnection:
@@ -96,7 +97,7 @@ def test_health_ok(monkeypatch):
     all_up(monkeypatch)
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "qdrant": "ok", "db": "ok", "redis": "ok"}
+    assert response.json() == {"status": "ok", "db": "ok", "llm": "ok", "qdrant": "ok", "redis": "ok"}
 
 
 def test_health_503_when_the_database_is_down(monkeypatch):
@@ -108,7 +109,7 @@ def test_health_503_when_the_database_is_down(monkeypatch):
     monkeypatch.setattr(main, "connect_readonly", database_down)
     response = client.get("/health")
     assert response.status_code == 503
-    assert response.json() == {"status": "down", "qdrant": "ok", "db": "down", "redis": "ok"}
+    assert response.json() == {"status": "down", "db": "down", "llm": "ok", "qdrant": "ok", "redis": "ok"}
 
 
 def test_post_ingest_only_queues_the_job(monkeypatch):
@@ -162,3 +163,11 @@ def test_the_celery_task_runs_the_ingestion(project, monkeypatch):
     monkeypatch.setattr(tasks, "ingest_all", lambda: real_ingest_all(project))
     result = tasks.ingest_documents.apply().get()
     assert result["summary"] == "indexed 5 files, 152 chunks"
+
+
+def test_health_503_when_the_llm_is_down(monkeypatch):
+    all_up(monkeypatch)
+    monkeypatch.setattr(main, "llm_status", lambda: "down")
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["llm"] == "down"

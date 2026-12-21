@@ -44,6 +44,9 @@ docker compose exec api python -m evaluation.smoke_test
 - `.env` needs `OPENAI_API_KEY`, `SECRET_KEY`, `POSTGRES_PASSWORD` and `READONLY_DB_PASSWORD`.
   It is passed at start time and never copied into the image.
 - The image is multi-stage and runs as `appuser`, not root.
+- Only the api port (8000) is published. PostgreSQL, Qdrant and Redis are reachable only inside the
+  Docker network.
+- `/health` checks PostgreSQL, the LLM (Groq, checked at most once a minute), Qdrant and Redis.
 - Log in with `POST /login` and ask with `POST /ask`:
 
 | User | Password | Role |
@@ -51,6 +54,28 @@ docker compose exec api python -m evaluation.smoke_test
 | asha | asha@123 | employee |
 | ravi | ravi@123 | manager |
 | meena | meena@123 | hr |
+
+## Deploy to EC2
+
+1. Launch an Ubuntu 24.04 instance (t3.medium, 30 GB disk). Security group: SSH (22) and 8000 from
+   **My IP** only. Nothing else is open.
+2. On the server:
+
+```
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker ubuntu
+git clone -b feature/production https://github.com/kirubakaranp-tech/week5_final.git
+cd week5_final
+nano .env
+chmod 600 .env
+docker compose up -d --build
+```
+
+3. From my laptop: open `http://<ec2-public-ip>:8000/health`, then
+   `$env:API_URL="http://<ec2-public-ip>:8000"; python -m evaluation.smoke_test`
+
+The `.env` on the server has new production values (new `SECRET_KEY` and passwords) and is never
+copied to GitHub.
 
 ## Tests
 

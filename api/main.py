@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from api import auth
+from assistant.llm import llm_status
 from assistant.router import answer_question
 from database.sql_tools import connect_readonly
 from ingestion import vector_store
@@ -88,7 +89,7 @@ def ask(body: Question, user: dict = Depends(get_current_user)):
 
 @app.get("/health")
 def health():
-    result = {"status": "ok", "qdrant": "ok", "db": "ok", "redis": "ok"}
+    result = {"status": "ok", "db": "ok", "llm": llm_status(), "qdrant": "ok", "redis": "ok"}
     try:
         vector_store.count_chunks()
     except Exception:
