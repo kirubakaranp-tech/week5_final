@@ -8,7 +8,7 @@ Each role (employee, manager, hr) only sees the documents it is allowed to see.
 ```
 python -m venv .venv
 .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 copy .env.example .env
 docker run -d --name redis -p 6379:6379 redis:7
 docker run -d --name qdrant -p 6333:6333 qdrant/qdrant
@@ -61,6 +61,9 @@ Follow `docs/runbook.md`: server setup, deploy, smoke tests, rollback, CloudWatc
 troubleshooting. On the server the app starts with
 `docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build`
 (`docker-compose.aws.yml` sends the container logs to CloudWatch).
+
+On a new server, `bash deploy.sh` does everything and prints the timing. The image is built by GitHub
+Actions, so the server only downloads it. See `docs/cold_start.md`.
 
 ## Tests
 

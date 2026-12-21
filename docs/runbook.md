@@ -117,6 +117,8 @@ The `.env` lines go into the file, not into the terminal.
 
 ## 7. Deploy (server)
 
+Quick way: `bash deploy.sh` does steps 6 and 7 for you (see `docs/cold_start.md`). By hand:
+
 ```
 cd ~/week5_final
 docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
