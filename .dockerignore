@@ -9,3 +9,6 @@ chroma_db
 index_registry.json
 .idea
 .vscode
+tests
+docs
+results
